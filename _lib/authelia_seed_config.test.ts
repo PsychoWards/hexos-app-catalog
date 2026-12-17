@@ -20,7 +20,10 @@ describe("configuration.yaml", () => {
     const yaml = configurationYaml(`${DOMAIN}/`);
     expect(yaml).toContain('domain: "auth.k7q2m9.relay.hexos.com"');
     expect(yaml).toContain(`authelia_url: "${DOMAIN}/"`);
-    expect(yaml).toContain(`default_redirection_url: "${DOMAIN}/"`);
+  });
+
+  test("never sets default_redirection_url - Authelia refuses one equal to authelia_url", () => {
+    expect(configurationYaml(DOMAIN)).not.toContain("default_redirection_url");
   });
 
   test("points the file-based backend at users_database.yml, in the same folder", () => {

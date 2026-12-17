@@ -51,8 +51,10 @@ export function configurationYaml(domain: string): string {
     "session:",
     "  cookies:",
     `    - domain: "${host}"`,
+    // Confirmed against a live instance: Authelia refuses a default_redirection_url that's
+    // identical to authelia_url ("which is not permitted"), so this is left unset - sign-in redirects
+    // back to whatever the owner was trying to reach, which is what most owners want anyway.
     `      authelia_url: "${base}/"`,
-    `      default_redirection_url: "${base}/"`,
     "",
     "regulation:",
     "  max_retries: 3",
