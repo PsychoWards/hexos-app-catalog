@@ -1,8 +1,9 @@
 {
   "version": 6,
   "script": {
-    "version": "1.0.0",
-    "changeLog": "Initial"
+    "version": "1.1.0",
+    "updateCompatibility": ">=1.0.0",
+    "changeLog": "Adds a Connect to Immich action for one-click sign-in. Configuration now lives in a config.d folder rather than one configuration.yaml file, so a connect action has a file of its own for Authelia's sign-in clients; an existing install is moved over automatically."
   },
   "sign_in": {
     "username": true,
@@ -38,7 +39,7 @@
       "jwt_secret": "$RANDOM_STRING(64)",
       "session_secret": "$RANDOM_STRING(64)",
       "use_dummy_config": false,
-      "config_path": "/config/configuration.yaml",
+      "config_path": "/config/config.d",
       "additional_envs": [{ "name": "HEXOS_DOMAIN", "value": "$QUESTION(domain)" }]
     },
     "run_as": { "user": 568, "group": 568 },
@@ -66,6 +67,33 @@
       "entrypoint": "seedConfig",
       "timeout": 60,
       "retries": 0
+    },
+    {
+      "id": "migrate-config-dir",
+      "title": "Move configuration into its own folder",
+      "description": "Moving Authelia's configuration into its own folder",
+      "kind": "maintain",
+      "events": ["onAfterUpgrade"],
+      "optional": true,
+      "script": "authelia/migrate_config_dir.ts",
+      "entrypoint": "run",
+      "timeout": 60,
+      "retries": 0
+    },
+    {
+      "id": "connect-immich",
+      "title": "Connect to Immich",
+      "description": "Lets you sign in to Immich with your Authelia account.",
+      "kind": "connect",
+      "conditions": [
+        { "role": "visibility", "type": "appInstalled", "app": "immich" },
+        { "role": "availability", "type": "appRunning", "app": "immich" },
+        { "role": "availability", "type": "appRunning", "app": "authelia" }
+      ],
+      "rerun": "converge",
+      "script": "authelia/connect_immich.ts",
+      "entrypoint": "connectImmich",
+      "timeout": 120
     }
   ]
 }

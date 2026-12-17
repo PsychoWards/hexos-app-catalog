@@ -1,5 +1,5 @@
 // Type imports only: each script is compiled standalone, so runtime imports of sibling files wouldn't resolve.
-import { chownSync, existsSync, writeFileSync } from "node:fs";
+import { chownSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 
 import type { HookContext } from "../_lib/hook_context";
 
@@ -13,6 +13,13 @@ import type { HookContext } from "../_lib/hook_context";
  * users_database.yml, for the one account HexOS's own sign-in step collects, are written once,
  * before Authelia's first start, so an owner's later edits (more users, access control rules for
  * other apps' forward-auth) stay untouched by a later run or script update.
+ *
+ * configuration.yaml lives under config.d rather than directly in /config, because a later
+ * connect-X hook (connect_immich.ts, and others after it) needs its own file in that same
+ * directory for identity_providers.oidc - Authelia merges every file a config directory holds,
+ * and its own docs warn against splitting one section (such as oidc.clients) across more than
+ * one file, so each concern gets a file of its own instead. migrate_config_dir.ts moves an
+ * existing install's single configuration.yaml into config.d on upgrade.
  *
  * The domain question's answer reaches this script the way the chart's own values do: through an
  * env var (HEXOS_DOMAIN) read back from app_values.authelia.additional_envs.
@@ -100,7 +107,8 @@ export async function seedConfig(ctx: HookContext): Promise<void> {
   const domainEnv = authelia.additional_envs?.find((env) => env.name === "HEXOS_DOMAIN")?.value;
   const domain = typeof domainEnv === "string" && domainEnv ? domainEnv : `http://${ctx.host}:${ctx.port}`;
 
-  const wroteConfig = writeOnce(`${config!.localPath}/configuration.yaml`, configurationYaml(domain));
+  mkdirSync(`${config!.localPath}/config.d`, { recursive: true });
+  const wroteConfig = writeOnce(`${config!.localPath}/config.d/configuration.yaml`, configurationYaml(domain));
 
   const displayName = username.charAt(0).toUpperCase() + username.slice(1);
   const hash = await Bun.password.hash(password, { algorithm: "argon2id" });

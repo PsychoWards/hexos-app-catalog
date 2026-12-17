@@ -10,7 +10,7 @@ const authelia = (await import("../authelia.json")).default as {
   requirements: Record<string, unknown>;
   hooks: Array<Record<string, unknown>>;
   installation_questions: Array<{ key: string; type: string }>;
-  app_values: { authelia: { additional_envs: Array<{ name: string; value: string }> } };
+  app_values: { authelia: { additional_envs: Array<{ name: string; value: string }>; config_path: string } };
 };
 
 const DOMAIN = "https://auth.k7q2m9.relay.hexos.com";
@@ -79,10 +79,10 @@ function fakeBox(options: { signIn?: { username: string; password: string } | nu
 }
 
 describe("before the first start", () => {
-  test("a fresh install gets both files, and the password is hashed with argon2id", async () => {
+  test("a fresh install gets both files under config.d, and the password is hashed with argon2id", async () => {
     const box = fakeBox();
     await seedConfig(box.ctx);
-    expect(existsSync(join(box.config, "configuration.yaml"))).toBe(true);
+    expect(existsSync(join(box.config, "config.d", "configuration.yaml"))).toBe(true);
     expect(existsSync(join(box.config, "users_database.yml"))).toBe(true);
     expect(box.events).toEqual(["done:config"]);
     const users = readFileSync(join(box.config, "users_database.yml"), "utf8");
@@ -92,10 +92,11 @@ describe("before the first start", () => {
 
   test("an owner's edits to either file stay on a later run", async () => {
     const box = fakeBox();
-    writeFileSync(join(box.config, "configuration.yaml"), "mine");
+    mkdirSync(join(box.config, "config.d"));
+    writeFileSync(join(box.config, "config.d", "configuration.yaml"), "mine");
     writeFileSync(join(box.config, "users_database.yml"), "mine too");
     await seedConfig(box.ctx);
-    expect(readFileSync(join(box.config, "configuration.yaml"), "utf8")).toBe("mine");
+    expect(readFileSync(join(box.config, "config.d", "configuration.yaml"), "utf8")).toBe("mine");
     expect(readFileSync(join(box.config, "users_database.yml"), "utf8")).toBe("mine too");
     expect(box.events).toEqual(["skip:config:Kept Authelia's configuration from before"]);
   });
@@ -103,7 +104,7 @@ describe("before the first start", () => {
   test("falls back to the server's own address when the domain env is missing", async () => {
     const box = fakeBox({ domainEnv: "" });
     await seedConfig(box.ctx);
-    const config = readFileSync(join(box.config, "configuration.yaml"), "utf8");
+    const config = readFileSync(join(box.config, "config.d", "configuration.yaml"), "utf8");
     expect(config).toContain('domain: "10.0.0.5"');
     expect(config).toContain('authelia_url: "http://10.0.0.5:30133/"');
   });
@@ -142,5 +143,20 @@ describe("the script", () => {
   test("the seed hook runs once, before Authelia's first start", () => {
     const hook = authelia.hooks.find((h) => h.id === "seed-config");
     expect(hook).toMatchObject({ events: ["onBeforeInstall"], script: "authelia/seed_config.ts", entrypoint: "seedConfig" });
+  });
+
+  test("config_path is a directory, so a connect-X hook can add its own identity_providers file", () => {
+    expect(authelia.app_values.authelia.config_path).toBe("/config/config.d");
+  });
+
+  test("an existing install is moved onto config.d after an upgrade", () => {
+    const hook = authelia.hooks.find((h) => h.id === "migrate-config-dir");
+    expect(hook).toMatchObject({ events: ["onAfterUpgrade"], script: "authelia/migrate_config_dir.ts", entrypoint: "run" });
+  });
+
+  test("Connect to Immich needs both apps installed and running", () => {
+    const hook = authelia.hooks.find((h) => h.id === "connect-immich");
+    expect(hook).toMatchObject({ kind: "connect", script: "authelia/connect_immich.ts", entrypoint: "connectImmich" });
+    expect(hook?.conditions).toContainEqual({ role: "visibility", type: "appInstalled", app: "immich" });
   });
 });
