@@ -1,0 +1,92 @@
+{
+  "version": 6,
+  "custom": true,
+  "metadata": {
+    "name": "Authelia",
+    "description": "Single sign-on and two-factor authentication portal. Other apps that support forward authentication can hand their sign-in to Authelia instead of asking for a password themselves.",
+    "icon": "authelia/icon.svg",
+    "version": "4.39.28",
+    "categories": ["network"],
+    "keywords": ["authelia", "sso", "2fa", "authentication", "forward-auth", "identity-provider"],
+    "homepage": "https://www.authelia.com",
+    "sources": ["https://github.com/authelia/authelia"]
+  },
+  "script": {
+    "version": "1.0.0",
+    "changeLog": "Initial"
+  },
+  "sign_in": {
+    "username": true,
+    "adds_user": true
+  },
+  "requirements": {
+    "locations": ["ApplicationsPerformance"],
+    "specifications": ["1CORE", "512MB"],
+    "permissions": ["READ_WRITE_LOCATIONS"],
+    "ports": [30910],
+    "one_address": "domain"
+  },
+  "installation_questions": [
+    {
+      "question": "Input your external access address for Authelia",
+      "description": "Authelia issues its sign-in cookie for this address, so use the full address you'll reach it at, including the http:// or https:// scheme and no trailing slash - e.g. https://auth.yourdomain.tld (not just auth.yourdomain.tld). Changing it later means editing configuration.yml in Authelia's config folder by hand.",
+      "type": "text",
+      "key": "domain",
+      "required": true,
+      "default": "http://$SERVER_LAN_IP:$PORT(30910)"
+    }
+  ],
+  "ensure_directories_exists": [
+    { "path": "$LOCATION(ApplicationsPerformance)" },
+    { "path": "$LOCATION(ApplicationsPerformance)/authelia/config", "owner": { "user": "apps" }, "snapshot": { "id": "config" } }
+  ],
+  "app_values": {
+    "image": { "repository": "authelia/authelia", "tag": "4.39.28", "pull_policy": "missing" },
+    "restart_policy": "unless-stopped",
+    "run_as_custom_user": true,
+    "run_as": { "user": 568, "group": 568 },
+    "envs": [{ "name": "HEXOS_DOMAIN", "value": "$QUESTION(domain)" }],
+    "ports": [
+      {
+        "bind_mode": "published",
+        "port_number": "$PORT(30910)",
+        "container_port": 9091,
+        "protocol": "tcp",
+        "host_ips": []
+      }
+    ],
+    "portals": [
+      {
+        "name": "Web UI",
+        "scheme": "http",
+        "use_node_ip": true,
+        "host": "",
+        "port": "$PORT(30910)",
+        "path": "/"
+      }
+    ],
+    "storage": [
+      {
+        "type": "host_path",
+        "mount_path": "/config",
+        "host_path_config": { "path": "$LOCATION(ApplicationsPerformance)/authelia/config" }
+      }
+    ],
+    "resources": {
+      "enable_resource_limits": true,
+      "limits": { "cpus": "$CPUS(50%, 1)", "memory": "$MEMORY(5%, 512)" }
+    }
+  },
+  "hooks": [
+    {
+      "id": "seed-config",
+      "title": "Set up Authelia's configuration",
+      "description": "Setting up Authelia's configuration",
+      "events": ["onBeforeInstall"],
+      "script": "authelia/seed_config.ts",
+      "entrypoint": "seedConfig",
+      "timeout": 60,
+      "retries": 0
+    }
+  ]
+}
