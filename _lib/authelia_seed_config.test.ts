@@ -10,32 +10,33 @@ const authelia = (await import("../authelia.json")).default as {
   requirements: Record<string, unknown>;
   hooks: Array<Record<string, unknown>>;
   installation_questions: Array<{ key: string; type: string }>;
+  app_values: { authelia: { additional_envs: Array<{ name: string; value: string }> } };
 };
 
 const DOMAIN = "https://auth.k7q2m9.relay.hexos.com";
-const SECRETS = { session: "s".repeat(64), storage: "t".repeat(64), jwt: "j".repeat(64) };
 
-describe("configuration.yml", () => {
+describe("configuration.yaml", () => {
   test("the session cookie's domain is the hostname, without the scheme or a trailing slash", () => {
-    const yaml = configurationYaml(`${DOMAIN}/`, SECRETS);
+    const yaml = configurationYaml(`${DOMAIN}/`);
     expect(yaml).toContain('domain: "auth.k7q2m9.relay.hexos.com"');
     expect(yaml).toContain(`authelia_url: "${DOMAIN}/"`);
     expect(yaml).toContain(`default_redirection_url: "${DOMAIN}/"`);
   });
 
-  test("carries all three secrets, and nothing else named the same way twice", () => {
-    const yaml = configurationYaml(DOMAIN, SECRETS);
-    expect(yaml).toContain(`jwt_secret: "${SECRETS.jwt}"`);
-    expect(yaml).toContain(`secret: "${SECRETS.session}"`);
-    expect(yaml).toContain(`encryption_key: "${SECRETS.storage}"`);
+  test("points the file-based backend at users_database.yml, in the same folder", () => {
+    expect(configurationYaml(DOMAIN)).toContain("path: /config/users_database.yml");
   });
 
-  test("points the file-based backend at users_database.yml, in the same folder", () => {
-    expect(configurationYaml(DOMAIN, SECRETS)).toContain("path: /config/users_database.yml");
+  test("carries a default policy, a notifier, and nothing the chart already sets through an env var", () => {
+    const yaml = configurationYaml(DOMAIN);
+    expect(yaml).toContain("default_policy: one_factor");
+    expect(yaml).toContain("filename: /config/notification.txt");
+    expect(yaml).not.toContain("secret");
+    expect(yaml).not.toContain("encryption_key");
   });
 
   test("a bare address that doesn't parse as a URL is kept as the cookie domain rather than failing", () => {
-    expect(configurationYaml("10.0.0.5", SECRETS)).toContain('domain: "10.0.0.5"');
+    expect(configurationYaml("10.0.0.5")).toContain('domain: "10.0.0.5"');
   });
 });
 
@@ -63,7 +64,7 @@ function fakeBox(options: { signIn?: { username: string; password: string } | nu
   const events: string[] = [];
   const ctx = {
     host: "10.0.0.5",
-    port: 30910,
+    port: 30133,
     mounts: options.mountMissing ? [] : [{ hostPath: "/mnt/tank/Applications/authelia/config", containerPath: "/config", localPath: config }],
     signIn: options.signIn === null ? undefined : (options.signIn ?? { username: "admin", password: "hunter22" }),
     registerCheckpoints: async () => {},
@@ -72,7 +73,7 @@ function fakeBox(options: { signIn?: { username: string; password: string } | nu
     fail: (message: string) => {
       throw new Error(message);
     },
-    getAppValues: async () => ({ envs: [{ name: "HEXOS_DOMAIN", value: options.domainEnv ?? DOMAIN }] }),
+    getAppValues: async () => ({ authelia: { additional_envs: [{ name: "HEXOS_DOMAIN", value: options.domainEnv ?? DOMAIN }] } }),
   };
   return { ctx: ctx as never, config, events };
 }
@@ -81,7 +82,7 @@ describe("before the first start", () => {
   test("a fresh install gets both files, and the password is hashed with argon2id", async () => {
     const box = fakeBox();
     await seedConfig(box.ctx);
-    expect(existsSync(join(box.config, "configuration.yml"))).toBe(true);
+    expect(existsSync(join(box.config, "configuration.yaml"))).toBe(true);
     expect(existsSync(join(box.config, "users_database.yml"))).toBe(true);
     expect(box.events).toEqual(["done:config"]);
     const users = readFileSync(join(box.config, "users_database.yml"), "utf8");
@@ -91,10 +92,10 @@ describe("before the first start", () => {
 
   test("an owner's edits to either file stay on a later run", async () => {
     const box = fakeBox();
-    writeFileSync(join(box.config, "configuration.yml"), "mine");
+    writeFileSync(join(box.config, "configuration.yaml"), "mine");
     writeFileSync(join(box.config, "users_database.yml"), "mine too");
     await seedConfig(box.ctx);
-    expect(readFileSync(join(box.config, "configuration.yml"), "utf8")).toBe("mine");
+    expect(readFileSync(join(box.config, "configuration.yaml"), "utf8")).toBe("mine");
     expect(readFileSync(join(box.config, "users_database.yml"), "utf8")).toBe("mine too");
     expect(box.events).toEqual(["skip:config:Kept Authelia's configuration from before"]);
   });
@@ -102,9 +103,9 @@ describe("before the first start", () => {
   test("falls back to the server's own address when the domain env is missing", async () => {
     const box = fakeBox({ domainEnv: "" });
     await seedConfig(box.ctx);
-    const config = readFileSync(join(box.config, "configuration.yml"), "utf8");
+    const config = readFileSync(join(box.config, "configuration.yaml"), "utf8");
     expect(config).toContain('domain: "10.0.0.5"');
-    expect(config).toContain('authelia_url: "http://10.0.0.5:30910/"');
+    expect(config).toContain('authelia_url: "http://10.0.0.5:30133/"');
   });
 
   test("refuses a sign-in HexOS didn't give it", async () => {
@@ -132,6 +133,10 @@ describe("the script", () => {
   test("the domain question is the one requirements.one_address names", () => {
     expect(authelia.requirements.one_address).toBe("domain");
     expect(authelia.installation_questions.find((q) => q.key === "domain")?.type).toBe("text");
+  });
+
+  test("the domain question's answer reaches the hook through the chart's own additional_envs", () => {
+    expect(authelia.app_values.authelia.additional_envs).toContainEqual({ name: "HEXOS_DOMAIN", value: "$QUESTION(domain)" });
   });
 
   test("the seed hook runs once, before Authelia's first start", () => {

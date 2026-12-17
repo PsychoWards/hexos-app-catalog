@@ -1,28 +1,25 @@
 // Type imports only: each script is compiled standalone, so runtime imports of sibling files wouldn't resolve.
-import { randomBytes } from "node:crypto";
 import { chownSync, existsSync, writeFileSync } from "node:fs";
 
 import type { HookContext } from "../_lib/hook_context";
 
 /**
- * Authelia refuses to start with no configuration.yml, and two of its sections - session's cookies
- * and access_control's rules - are lists HexOS can't set through env vars (Authelia only reads a
- * list of objects from the file itself). So this writes the whole file once, before Authelia's
- * first start, together with users_database.yml for the one account HexOS's own sign-in step
- * collects. Both are written once, so an owner's later edits - more users, access control rules for
- * other apps' forward-auth - stay untouched by a later run or script update.
+ * TrueNAS's own Authelia chart wires every scalar secret (the database and Redis passwords, the
+ * storage encryption key, the session secret, the password-reset JWT) straight into the container
+ * as an env var from app_values.authelia, and turns on a real configuration.yaml by setting
+ * use_dummy_config to false. What's left for this file is the one dict and the one list Authelia
+ * only reads from that file - the file-backed authentication_backend, and session.cookies - plus a
+ * notifier, since Authelia refuses to start without one configured somewhere. Both this and
+ * users_database.yml, for the one account HexOS's own sign-in step collects, are written once,
+ * before Authelia's first start, so an owner's later edits (more users, access control rules for
+ * other apps' forward-auth) stay untouched by a later run or script update.
  *
- * The domain question's answer reaches this script the way a custom app's own values do: through an
- * env var (HEXOS_DOMAIN) read back from app_values, since there's no app_values.network.domain of
- * its own the way a TrueNAS-native chart has.
+ * The domain question's answer reaches this script the way the chart's own values do: through an
+ * env var (HEXOS_DOMAIN) read back from app_values.authelia.additional_envs.
  */
 
 const APPS_UID = 568;
 const USERNAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-
-function secret(bytes = 32): string {
-  return randomBytes(bytes).toString("hex");
-}
 
 function hostOf(url: string): string {
   try {
@@ -32,21 +29,11 @@ function hostOf(url: string): string {
   }
 }
 
-export function configurationYaml(domain: string, secrets: { session: string; storage: string; jwt: string }): string {
+export function configurationYaml(domain: string): string {
   const base = domain.replace(/\/+$/, "");
   const host = hostOf(base);
   return `${[
     "---",
-    "server:",
-    '  address: "tcp://:9091/"',
-    "",
-    "log:",
-    "  level: info",
-    "",
-    "identity_validation:",
-    "  reset_password:",
-    `    jwt_secret: "${secrets.jwt}"`,
-    "",
     "authentication_backend:",
     "  file:",
     "    path: /config/users_database.yml",
@@ -55,7 +42,6 @@ export function configurationYaml(domain: string, secrets: { session: string; st
     "  default_policy: one_factor",
     "",
     "session:",
-    `  secret: "${secrets.session}"`,
     "  cookies:",
     `    - domain: "${host}"`,
     `      authelia_url: "${base}/"`,
@@ -65,11 +51,6 @@ export function configurationYaml(domain: string, secrets: { session: string; st
     "  max_retries: 3",
     "  find_time: 2m",
     "  ban_time: 5m",
-    "",
-    "storage:",
-    `  encryption_key: "${secrets.storage}"`,
-    "  local:",
-    "    path: /config/db.sqlite3",
     "",
     "notifier:",
     "  filesystem:",
@@ -115,11 +96,11 @@ export async function seedConfig(ctx: HookContext): Promise<void> {
   if (typeof password !== "string" || password.length === 0) ctx.fail("Choose a non-empty password for Authelia.");
 
   const values = ctx.getAppValues ? await ctx.getAppValues().catch(() => null) : null;
-  const envs = (values?.envs ?? []) as Array<{ name?: unknown; value?: unknown }>;
-  const domainEnv = envs.find((env) => env.name === "HEXOS_DOMAIN")?.value;
+  const authelia = (values?.authelia ?? {}) as { additional_envs?: Array<{ name?: unknown; value?: unknown }> };
+  const domainEnv = authelia.additional_envs?.find((env) => env.name === "HEXOS_DOMAIN")?.value;
   const domain = typeof domainEnv === "string" && domainEnv ? domainEnv : `http://${ctx.host}:${ctx.port}`;
 
-  const wroteConfig = writeOnce(`${config!.localPath}/configuration.yml`, configurationYaml(domain, { session: secret(), storage: secret(), jwt: secret() }));
+  const wroteConfig = writeOnce(`${config!.localPath}/configuration.yaml`, configurationYaml(domain));
 
   const displayName = username.charAt(0).toUpperCase() + username.slice(1);
   const hash = await Bun.password.hash(password, { algorithm: "argon2id" });
