@@ -146,6 +146,10 @@ export function identityProvidersYaml(state: OidcState): string {
     lines.push("        redirect_uris:");
     for (const uri of client.redirectUris) lines.push(`          - ${quote(uri)}`);
     lines.push("        authorization_policy: 'one_factor'");
+    // Immich's own OAuth client defaults to client_secret_post (confirmed against a live instance);
+    // Authelia's own client default is client_secret_basic, which makes the token exchange fail with
+    // "Client authentication failed" even though every credential is correct.
+    lines.push("        token_endpoint_auth_method: 'client_secret_post'");
   }
   return `${lines.join("\n")}\n`;
 }

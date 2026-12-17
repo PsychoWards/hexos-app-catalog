@@ -60,6 +60,10 @@ describe("identityProvidersYaml", () => {
     expect(yaml).toContain("authorization_policy: 'one_factor'");
   });
 
+  test("matches Immich's own client_secret_post default, not Authelia's client_secret_basic default", () => {
+    expect(identityProvidersYaml(state)).toContain("token_endpoint_auth_method: 'client_secret_post'");
+  });
+
   test("a second client's entry doesn't replace the first's", () => {
     const yaml = identityProvidersYaml({
       ...state,
