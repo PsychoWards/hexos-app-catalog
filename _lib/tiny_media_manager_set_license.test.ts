@@ -34,13 +34,15 @@ function makeCtx(dataDir: string, licenseValue: string) {
   return { ctx, emitted, skipped };
 }
 
-test("writes the license to tmm.lic (trimmed), before the app ever starts", async () => {
+test("writes the license to data/tmm.lic (trimmed), before the app ever starts", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tmm-"));
   const { ctx, emitted } = makeCtx(dir, "  ABC-123-LICENSE  \n");
 
   await run(ctx as any);
 
-  const file = join(dir, "tmm.lic");
+  // data/tmm.lic, not tmm.lic directly under the mount: confirmed against a live instance that
+  // tinyMediaManager only reads its license from its own settings folder, one level down.
+  const file = join(dir, "data", "tmm.lic");
   expect(existsSync(file)).toBe(true);
   expect(readFileSync(file, "utf-8")).toBe("ABC-123-LICENSE"); // trimmed, no newline
   expect(emitted).toContain("license");
@@ -54,7 +56,7 @@ test("does nothing when no license is entered", async () => {
 
   await run(ctx as any);
 
-  expect(existsSync(join(dir, "tmm.lic"))).toBe(false);
+  expect(existsSync(join(dir, "data", "tmm.lic"))).toBe(false);
   expect(skipped).toContain("license");
 
   rmSync(dir, { recursive: true, force: true });
