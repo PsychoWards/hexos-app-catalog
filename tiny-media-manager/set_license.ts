@@ -1,7 +1,8 @@
-// onAfterInstall: if a license code was entered at install, write it to
-// /data/tmm.lic (where tinyMediaManager reads its license) and restart the app
-// so it takes effect. Blank license -> do nothing (free version), and an
-// existing tmm.lic is left alone.
+// onBeforeInstall: if a license code was entered at install, write it to
+// /data/tmm.lic (where tinyMediaManager reads its license) before the container
+// is ever created, so the app boots already licensed - no restart needed, and no
+// unlicensed first run. Blank license -> do nothing (free version). Only runs on
+// a fresh install, so an existing install's tmm.lic is never touched by this.
 import { writeFileSync } from "node:fs";
 
 import type { ContextMount, HookContext } from "../_lib/hook_context";
@@ -42,12 +43,7 @@ export async function run(ctx: HookContext) {
 
   // No trailing newline, per the tinyMediaManager docs.
   writeFileSync(`${data!.localPath}/tmm.lic`, code, { mode: 0o600 });
-  ctx.log("Wrote tinyMediaManager license to /data/tmm.lic");
+  ctx.log("Wrote tinyMediaManager license to /data/tmm.lic before first start");
 
-  if (ctx.restartApp) {
-    await ctx.restartApp();
-    await ctx.emitCheckpoint("license", "License applied; restarted tinyMediaManager");
-  } else {
-    await ctx.emitCheckpoint("license", "License applied; it takes effect on the next restart");
-  }
+  await ctx.emitCheckpoint("license", "License applied; tinyMediaManager will start already licensed");
 }
